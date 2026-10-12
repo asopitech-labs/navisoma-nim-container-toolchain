@@ -6,6 +6,8 @@ when not defined(navisomaWslc):
   {.error: "src/navisoma/wslc_daemon.nim must only be imported under -d:navisomaWslc".}
 
 import std/[os, osproc, strutils]
+when defined(windows):
+  import winlean
 import ./types
 import ./errors
 import ./compose_parser
@@ -29,9 +31,18 @@ proc responseOrRaise(response: string) =
   raise newException(RuntimeError, detail)
 
 proc startDaemon(projectId, composeFile: string) =
-  let process = startProcess(getAppFilename(), args = @["--wslc-daemon", projectId, composeFile],
-                             options = {poUsePath, poDaemon, poParentStreams})
-  close(process)
+  let app = getAppFilename()
+  let command = quoteShellWindows(app) & " --wslc-daemon " &
+    quoteShellWindows(projectId) & " " & quoteShellWindows(composeFile)
+  var commandLine = newWideCString(command)
+  var startupInfo: STARTUPINFO
+  startupInfo.cb = sizeof(startupInfo).int32
+  var processInfo: PROCESS_INFORMATION
+  if createProcessW(newWideCString(app), commandLine, nil, nil, 0,
+      DETACHED_PROCESS, nil, nil, startupInfo, processInfo) == 0:
+    raiseOSError(osLastError())
+  discard closeHandle(processInfo.hThread)
+  discard closeHandle(processInfo.hProcess)
 
 proc sendWhenReady(pipeName, command: string): string =
   for _ in 0 ..< 100:
